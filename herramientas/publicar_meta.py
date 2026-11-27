@@ -8,9 +8,11 @@ Uso:
   python3 publicar_meta.py publicar TEXTO.txt FOTO1.jpg [FOTO2.jpg ...] [--solo-facebook | --solo-instagram]
   python3 publicar_meta.py editar-facebook ID_DEL_POST TEXTO.txt
   python3 publicar_meta.py reel TEXTO.txt VIDEO.mp4 [--solo-facebook | --solo-instagram]
+  Con --solo-facebook se puede añadir --programar=AAAA-MM-DDTHH:MM (hora de Perú).
 
 Los videos se suben a rupload.facebook.com (Reels de Facebook e Instagram).
 """
+import datetime
 import json
 import sys
 import time
@@ -70,7 +72,14 @@ def probar():
     print(f"Instagram: @{ig.get('username', '— no conectado —')}")
 
 
-def publicar(texto, fotos, facebook=True, instagram=True):
+def programar_datos(datos, programar):
+    # Facebook guarda y publica el post a la hora indicada (UNIX, entre 10 min y 29 días a futuro).
+    if programar:
+        datos.update({"published": "false", "scheduled_publish_time": str(programar)})
+    return datos
+
+
+def publicar(texto, fotos, facebook=True, instagram=True, programar=None):
     p = pagina_galmor()
     token_pagina = p["access_token"]
     # Fotos subidas a la página sin publicar: sirven al post de Facebook y dan la URL pública para Instagram.
@@ -80,8 +89,8 @@ def publicar(texto, fotos, facebook=True, instagram=True):
         datos = {"message": texto}
         for i, foto in enumerate(ids):
             datos[f"attached_media[{i}]"] = json.dumps({"media_fbid": foto})
-        post = pedir("POST", f"{p['id']}/feed", datos, token=token_pagina)
-        print(f"Facebook: https://www.facebook.com/{post['id']}")
+        post = pedir("POST", f"{p['id']}/feed", programar_datos(datos, programar), token=token_pagina)
+        print(f"Facebook{' programado' if programar else ''}: https://www.facebook.com/{post['id']}")
 
     if instagram:
         ig = (p.get("instagram_business_account") or {}).get("id")
@@ -124,16 +133,18 @@ def esperar(objeto, campo, listo, token=None):
     sys.exit(f"Meta no terminó de procesar {objeto}: {estado}")
 
 
-def publicar_reel(texto, video, facebook=True, instagram=True):
+def publicar_reel(texto, video, facebook=True, instagram=True, programar=None):
     p = pagina_galmor()
     token_pagina = p["access_token"]
     if facebook:
         inicio = pedir("POST", f"{p['id']}/video_reels", {"upload_phase": "start"}, token=token_pagina)
         subir_video(inicio["upload_url"], video, token_pagina)
-        pedir("POST", f"{p['id']}/video_reels", {"upload_phase": "finish", "video_id": inicio["video_id"],
-                                                  "video_state": "PUBLISHED", "description": texto},
-              token=token_pagina)
-        print(f"Facebook Reel: https://www.facebook.com/reel/{inicio['video_id']}")
+        datos = {"upload_phase": "finish", "video_id": inicio["video_id"], "description": texto,
+                 "video_state": "SCHEDULED" if programar else "PUBLISHED"}
+        if programar:
+            datos["scheduled_publish_time"] = str(programar)
+        pedir("POST", f"{p['id']}/video_reels", datos, token=token_pagina)
+        print(f"Facebook Reel{' programado' if programar else ''}: https://www.facebook.com/reel/{inicio['video_id']}")
     if instagram:
         ig = (p.get("instagram_business_account") or {}).get("id")
         if not ig:
@@ -146,6 +157,17 @@ def publicar_reel(texto, video, facebook=True, instagram=True):
         print(f"Instagram Reel: {pedir('GET', media, {'fields': 'permalink'}, token=token_pagina)['permalink']}")
 
 
+def hora_programada(args):
+    # --programar=AAAA-MM-DDTHH:MM en hora de Perú (UTC-5). Solo Facebook: la API de Instagram no programa.
+    valor = next((a.split("=", 1)[1] for a in args if a.startswith("--programar=")), None)
+    if not valor:
+        return None
+    if "--solo-facebook" not in args:
+        sys.exit("Para programar usa también --solo-facebook (Instagram no permite programar por API).")
+    lima = datetime.timezone(datetime.timedelta(hours=-5))
+    return int(datetime.datetime.strptime(valor, "%Y-%m-%dT%H:%M").replace(tzinfo=lima).timestamp())
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["probar"]:
@@ -155,12 +177,17 @@ if __name__ == "__main__":
             c = pedir("POST", f"{args[1]}/comments", {"message": f.read().strip()},
                       token=pagina_galmor()["access_token"])
         print(f"Comentario publicado: {c['id']}")
+    elif args[:1] == ["reprogramar-facebook"] and len(args) == 3:
+        # Cambia la hora de un post o reel ya programado (ID del post o del video).
+        hora = hora_programada([f"--programar={args[2]}", "--solo-facebook"])
+        pedir("POST", args[1], {"scheduled_publish_time": str(hora)}, token=pagina_galmor()["access_token"])
+        print(f"Facebook reprogramado {args[1]} para {args[2]} (hora de Perú)")
     elif args[:1] == ["reel"] and len(args) >= 3:
         opciones = {a for a in args if a.startswith("--")}
         with open(args[1], encoding="utf-8") as f:
             pie = f.read().strip()
         publicar_reel(pie, args[2], facebook="--solo-instagram" not in opciones,
-                      instagram="--solo-facebook" not in opciones)
+                      instagram="--solo-facebook" not in opciones, programar=hora_programada(args))
     elif args[:1] == ["editar-facebook"] and len(args) == 3:
         # Instagram no deja cambiar el texto por API; Facebook sí.
         with open(args[2], encoding="utf-8") as f:
@@ -172,6 +199,6 @@ if __name__ == "__main__":
         with open(archivos[0], encoding="utf-8") as f:
             pie = f.read().strip()
         publicar(pie, archivos[1:], facebook="--solo-instagram" not in opciones,
-                 instagram="--solo-facebook" not in opciones)
+                 instagram="--solo-facebook" not in opciones, programar=hora_programada(args))
     else:
         sys.exit(__doc__)
