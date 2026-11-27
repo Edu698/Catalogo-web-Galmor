@@ -157,6 +157,23 @@ def publicar_reel(texto, video, facebook=True, instagram=True, programar=None):
         print(f"Instagram Reel: {pedir('GET', media, {'fields': 'permalink'}, token=token_pagina)['permalink']}")
 
 
+def publicar_historia(foto, facebook=True, instagram=True):
+    # Historia con una foto 9:16. La API no permite stickers de enlace: el link va escrito en la imagen o en el perfil.
+    p = pagina_galmor()
+    token_pagina = p["access_token"]
+    foto_id = pedir("POST", f"{p['id']}/photos", {"published": "false"}, archivo=foto, token=token_pagina)["id"]
+    if facebook:
+        r = pedir("POST", f"{p['id']}/photo_stories", {"photo_id": foto_id}, token=token_pagina)
+        print(f"Facebook historia: {r.get('post_id', r)}")
+    if instagram:
+        ig = (p.get("instagram_business_account") or {}).get("id")
+        url = pedir("GET", foto_id, {"fields": "images"}, token=token_pagina)["images"][0]["source"]
+        cont = pedir("POST", f"{ig}/media", {"media_type": "STORIES", "image_url": url}, token=token_pagina)["id"]
+        esperar(cont, "status_code", lambda s: s == "FINISHED" or s == "ERROR", token=token_pagina)
+        media = pedir("POST", f"{ig}/media_publish", {"creation_id": cont}, token=token_pagina)["id"]
+        print(f"Instagram historia: {media}")
+
+
 def hora_programada(args):
     # --programar=AAAA-MM-DDTHH:MM en hora de Perú (UTC-5). Solo Facebook: la API de Instagram no programa.
     valor = next((a.split("=", 1)[1] for a in args if a.startswith("--programar=")), None)
@@ -177,6 +194,9 @@ if __name__ == "__main__":
             c = pedir("POST", f"{args[1]}/comments", {"message": f.read().strip()},
                       token=pagina_galmor()["access_token"])
         print(f"Comentario publicado: {c['id']}")
+    elif args[:1] == ["historia"] and len(args) >= 2:
+        opciones = {a for a in args if a.startswith("--")}
+        publicar_historia(args[1], facebook="--solo-instagram" not in opciones, instagram="--solo-facebook" not in opciones)
     elif args[:1] == ["reprogramar-facebook"] and len(args) == 3:
         # Cambia la hora de un post o reel ya programado (ID del post o del video).
         hora = hora_programada([f"--programar={args[2]}", "--solo-facebook"])
