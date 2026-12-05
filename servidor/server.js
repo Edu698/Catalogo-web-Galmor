@@ -80,6 +80,25 @@ if (tactico && !catalogo.some((p) => p.codigo === "paper-touch-cargo")) {
   if (tactico.nombre === "Pantalón Táctico Cargo") tactico.nombre = "Pantalón Paper Touch Cargo";
   try { guardarCatalogo(); } catch (e) { console.warn("Paper Touch Cargo: no se pudo guardar todavía.", e.code); }
 }
+// 5/12/2026 (dueño): mismos nombres que sus carpetas del Drive "Galmor - Robot WhatsApp / 2 - Videos y reels para clientes"
+// (el robot de WhatsApp usa esa numeración 01-10). Se aplica UNA vez (marca en DATOS); después manda el panel.
+const MARCA_NOMBRES_DIC = path.join(DATOS, "nombres-2026-12-05");
+if (!fs.existsSync(MARCA_NOMBRES_DIC)) {
+  const NOMBRES_DIC = {
+    "drill-semi-pitillo": "Pantalón Semi Pitillo Drill", "drill-clasico": "Pantalón Drill Clásico",
+    "drill-tri-cargo": "Pantalón Cargo Drill Cintura Elástica", "pantalon-carbon": "Pantalón Cargo Paper Touch",
+    "jogger-cargo": "Pantalón Jogger Cargo Cintura Elástica Paper Touch", "jean-clasico-grueso": "Jean Clásico Grueso",
+    "bermuda-torero": "Bermuda Torero Paper Touch", "bermuda-jean-clasico": "Bermuda Jean Clásica",
+    "bermuda-jean-sin-basta": "Bermuda Jean Sin Basta", "bermuda-jean-rasgado": "Bermuda Jean Rasgada",
+  };
+  for (const p of catalogo) if (NOMBRES_DIC[p.codigo]) p.nombre = NOMBRES_DIC[p.codigo];
+  try {
+    guardarCatalogo();
+    fs.writeFileSync(MARCA_NOMBRES_DIC, new Date().toISOString());
+  } catch (e) {
+    console.warn("Nombres 5/12: no se pudo guardar todavía.", e.code);
+  }
+}
 // 21/11/2026 (dueño): nombres comerciales y productos sin fotos ocultos. Se aplica UNA vez (queda una marca en DATOS);
 // después el panel manda: lo que el dueño cambie ahí no se pisa.
 const MARCA_NOMBRES = path.join(DATOS, "nombres-2026-11-21");
